@@ -24,15 +24,20 @@ func init() {
 }
 
 func (e *envCheck) Run(ctx context.Context) Result {
-	if v, ok := os.LookupEnv(e.name); ok {
-		// used to retrieve the value of an environment variable while also checking whether that variable actually exists
-		return Result{Name: e.name, Status: Pass, Message: fmt.Sprintf("set (%d chars)", len(v))}
+	v, ok := os.LookupEnv(e.name)
+
+	if !ok || v == "" {
+		return Result{
+			Name:    e.name,
+			Status:  Warn,
+			Message: "not set or empty",
+			FixHint: fmt.Sprintf("check %s in %s", e.name, e.from),
+		}
 	}
+
 	return Result{
 		Name:    e.name,
-		Status:  Warn, // ← Warn, not Fail because Because a missing env var usually means "the repo will run but misbehave" — the developer probably has it set in their shell, just not in the current terminal
-		Message: "not set",
-		Fixable: e.from != "",
-		FixHint: fmt.Sprintf("copy %s from %s", e.name, e.from), // A templated hint instead of a raw command. The hint is shown to the user as guidance ("here's what you'd do"), not executed directly.
+		Status:  Pass,
+		Message: fmt.Sprintf("set (%d chars)", len(v)),
 	}
 }

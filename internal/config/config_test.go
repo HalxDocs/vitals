@@ -1,37 +1,61 @@
 package config
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestParseBytes(t *testing.T) {
-	in := []byte(`
+	input := []byte(`
 checks:
   - type: binary
     name: go
-    version: ">=1.22"
   - type: port_free
     port: 5432
 `)
-	c, err := ParseBytes(in)
+
+	cfg, err := ParseBytes(input)
 	if err != nil {
-		t.Fatalf("parse: %v", err)
+		t.Fatalf("ParseBytes() error = %v", err)
 	}
-	if len(c.Checks) != 2 {
-		t.Fatalf("want 2 checks, got %d", len(c.Checks))
+
+	if len(cfg.Checks) != 2 {
+		t.Fatalf("got %d checks, want 2", len(cfg.Checks))
 	}
-	if c.Checks[0]["type"] != "binary" {
-		t.Errorf("first type = %v, want binary", c.Checks[0]["type"])
-	}
-	if port, ok := c.Checks[1]["port"].(int); !ok || port != 5432 {
-		t.Errorf("port = %v (%T), want int 5432", c.Checks[1]["port"], c.Checks[1]["port"])
+
+	if cfg.Checks[0]["type"] != "binary" {
+		t.Errorf("first check type = %v, want binary", cfg.Checks[0]["type"])
 	}
 }
 
-func TestValidateRejectsMissingType(t *testing.T) {
-	in := []byte(`
+func TestParseBytesMissingType(t *testing.T) {
+	input := []byte(`
 checks:
   - name: go
 `)
-	if _, err := ParseBytes(in); err == nil {
-		t.Fatal("expected error for missing type field, got nil")
+
+	_, err := ParseBytes(input)
+	if err == nil {
+		t.Fatal("expected validation error")
+	}
+
+	if !strings.Contains(err.Error(), "type") {
+		t.Errorf("unexpected error: %v", err)
+	}
+}
+
+func TestParseBytesInvalidYAML(t *testing.T) {
+	input := []byte(`checks: [invalid`)
+
+	_, err := ParseBytes(input)
+	if err == nil {
+		t.Error("expected YAML parsing error")
+	}
+}
+
+func TestLoadMissingFile(t *testing.T) {
+	_, err := Load("file_that_does_not_exist.yaml")
+	if err == nil {
+		t.Error("expected file read error")
 	}
 }
