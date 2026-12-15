@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strings"
 	"sync"
 )
 
@@ -83,17 +84,14 @@ func Build(name string, cfg map[string]any) (Check, error) {
 func Names() string {
 	registryMu.RLock()
 	defer registryMu.RUnlock()
+
 	names := make([]string, 0, len(registry))
+
 	for n := range registry {
 		names = append(names, n)
 	}
+
 	sort.Strings(names)
-	out := ""
-	for i, n := range names {
-		if i > 0 {
-			out += ", "
-		}
-		out += n
-	}
-	return out
+
+	return strings.Join(names, ", ")
 }
