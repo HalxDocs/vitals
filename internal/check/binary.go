@@ -26,6 +26,12 @@ func init() {
 
 		version, _ := cfg["version"].(string)
 
+		if version != "" {
+			if _, err := semver.NewConstraint(version); err != nil {
+				return nil, fmt.Errorf("binary: invalid version constraint %q: %w", version, err)
+			}
+		}
+
 		var versionArgs []string
 
 		if args, ok := cfg["version_args"].([]any); ok {

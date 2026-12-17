@@ -1,0 +1,43 @@
+
+# Compiled binaries
+/vitals
+/vitals.exe
+*.exe
+*.out
+*.test
+
+# Go build artifacts
+dist/
+coverage.out
+coverage.html
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+
+# IDE and editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+
+# Temporary files
+tmp/
+temp/
+
+# Test and profiling outputs
+*.prof
+*.cover
+*.coverprofile
+
+# Go workspace files
+go.work
+go.work.sum
+
+# OS files
+Thumbs.db

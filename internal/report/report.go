@@ -77,7 +77,7 @@ func Text(w io.Writer, results []check.Result) error {
 			&output,
 			"[%s] %s: %s\n",
 			strings.ToUpper(result.Status),
-			result.Name,
+			strings.ToUpper(result.Name),
 			result.Message,
 		)
 
