@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/Inengs/vitals/internal/check"
 	"github.com/Inengs/vitals/internal/config"
 	fixpkg "github.com/Inengs/vitals/internal/fix"
+	"github.com/Inengs/vitals/internal/initcmd"
 	"github.com/Inengs/vitals/internal/report"
 	"github.com/Inengs/vitals/internal/runner"
 
@@ -35,6 +37,8 @@ func run() int {
 		return runCheck(os.Args[2:]) // Run the "check" command with the remaining arguments.
 	case "fix":
 		return runFix(os.Args[2:])
+	case "init":
+		return runInit(os.Args[2:])
 
 	case "list":
 		return runList() // Run the "list" command to display available check types.
@@ -48,6 +52,78 @@ func run() int {
 		printUsage()
 		return 2
 	}
+}
+
+func runInit(args []string) int {
+	flags := flag.NewFlagSet("init", flag.ContinueOnError)
+	flags.SetOutput(os.Stderr)
+	force := flags.Bool("force", false, "replace an existing vitals.yaml")
+	stdout := flags.Bool("stdout", false, "print YAML without writing a file")
+	dir := flags.String("dir", ".", "project directory to scan")
+	if flags.Parse(args) != nil {
+		return 2
+	}
+	entries, err := initcmd.Detect(os.DirFS(*dir))
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "init: %v\n", err)
+		return 1
+	}
+	data, err := initcmd.Render(entries)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "init: %v\n", err)
+		return 1
+	}
+	if *stdout {
+		_, _ = os.Stdout.Write(data)
+		if len(entries) == 0 {
+			fmt.Fprintln(os.Stderr, "Nothing detected; printed a minimal template.")
+		}
+		return 0
+	}
+	target := filepath.Join(*dir, "vitals.yaml")
+	if !*force {
+		f, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "cannot create %s: %v\n", target, err)
+			return 1
+		}
+		if _, err = f.Write(data); err == nil {
+			err = f.Close()
+		} else {
+			f.Close()
+			os.Remove(target)
+		}
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "write %s: %v\n", target, err)
+			return 1
+		}
+	} else {
+		f, err := os.CreateTemp(*dir, ".vitals-*.yaml")
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "create temporary config: %v\n", err)
+			return 1
+		}
+		tmp := f.Name()
+		defer os.Remove(tmp)
+		if err = f.Chmod(0644); err == nil {
+			_, err = f.Write(data)
+		}
+		if closeErr := f.Close(); err == nil {
+			err = closeErr
+		}
+		if err == nil {
+			err = os.Rename(tmp, target)
+		}
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "write %s: %v\n", target, err)
+			return 1
+		}
+	}
+	if len(entries) == 0 {
+		fmt.Fprintln(os.Stderr, "Nothing detected; created a minimal template.")
+	}
+	fmt.Printf("Created vitals.yaml with %d checks. Review it, then run: vitals check\n", len(entries))
+	return 0
 }
 
 func runFix(args []string) int {
@@ -72,7 +148,7 @@ func runFix(args []string) int {
 	}
 	cfg, err := config.Load(*configPath)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "configuration error: %v\n", err)
+		reportConfigError(*configPath, err)
 		return 2
 	}
 	configured, err := cfg.BuildChecks()
@@ -234,6 +310,8 @@ Usage:
 Commands:
   check       Run project environment checks
   list        List available check types
+  init        Generate a starter vitals.yaml
+  fix         Apply available fixes and re-check
   help        Show this help message
 
 Check options:
