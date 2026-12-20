@@ -12,6 +12,7 @@ import (
 
 	"github.com/Inengs/vitals/internal/check"
 	"github.com/Inengs/vitals/internal/config"
+	fixpkg "github.com/Inengs/vitals/internal/fix"
 	"github.com/Inengs/vitals/internal/report"
 	"github.com/Inengs/vitals/internal/runner"
 
@@ -32,6 +33,8 @@ func run() int {
 	switch os.Args[1] {
 	case "check":
 		return runCheck(os.Args[2:]) // Run the "check" command with the remaining arguments.
+	case "fix":
+		return runFix(os.Args[2:])
 
 	case "list":
 		return runList() // Run the "list" command to display available check types.
@@ -45,6 +48,62 @@ func run() int {
 		printUsage()
 		return 2
 	}
+}
+
+func runFix(args []string) int {
+	flags := flag.NewFlagSet("fix", flag.ContinueOnError)
+	flags.SetOutput(os.Stderr)
+	yes := flags.Bool("yes", false, "apply fixes without prompting")
+	configPath := flags.String("config", "vitals.yaml", "configuration file")
+	only := flags.String("only", "", "run only selected check types")
+	allowExec := flags.Bool("allow-exec", false, "allow command checks to run shell code from the config file (trusted repositories only)")
+	if err := flags.Parse(args); err != nil {
+		return 2
+	}
+	if os.Getenv("CI") != "" && !*yes {
+		fmt.Fprintln(os.Stderr, "refusing to prompt in CI; pass --yes to apply fixes")
+		return 1
+	}
+	if !*yes {
+		if info, err := os.Stdin.Stat(); err != nil || info.Mode()&os.ModeCharDevice == 0 {
+			fmt.Fprintln(os.Stderr, "refusing to prompt without interactive stdin; pass --yes to apply fixes")
+			return 1
+		}
+	}
+	cfg, err := config.Load(*configPath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "configuration error: %v\n", err)
+		return 2
+	}
+	configured, err := cfg.BuildChecks()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "check configuration error: %v\n", err)
+		return 2
+	}
+	if *only != "" {
+		configured = filterChecks(configured, *only)
+		if len(configured) == 0 {
+			fmt.Fprintln(os.Stderr, "no checks matched the supplied filter")
+			return 2
+		}
+	}
+	ctx := check.WithExecAllowed(context.Background(), *allowExec)
+	run := func() []check.Result { return runner.Run(ctx, configured, 4, 5*time.Second) }
+	results := run()
+	if err := fixpkg.Apply(ctx, configured, results, *yes); err != nil {
+		fmt.Fprintf(os.Stderr, "fix error: %v\n", err)
+	}
+	results = run()
+	if err := report.Text(os.Stdout, results); err != nil {
+		fmt.Fprintf(os.Stderr, "report error: %v\n", err)
+		return 2
+	}
+	for _, result := range results {
+		if result.Status == check.Fail {
+			return 1
+		}
+	}
+	return 0
 }
 
 func runCheck(args []string) int {

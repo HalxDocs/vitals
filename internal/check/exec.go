@@ -12,5 +12,5 @@ func WithExecAllowed(ctx context.Context, allowed bool) context.Context {
 // ExecAllowed reports whether shell command checks are explicitly allowed.
 func ExecAllowed(ctx context.Context) bool {
 	allowed, ok := ctx.Value(execAllowedKey{}).(bool) // Retrieve the allowed value from the context using execAllowedKey and assert it to a boolean.
-	return ok && allowed // Return true if the value exists and is true, otherwise return false.
+	return ok && allowed                              // Return true if the value exists and is true, otherwise return false.
 }
