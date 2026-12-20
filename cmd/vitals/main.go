@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"os"
 	"strings"
 	"time"
@@ -22,20 +24,20 @@ func main() {
 }
 
 func run() int {
-	if len(os.Args) < 2 {
-		printUsage()
-		return 2
+	if len(os.Args) < 2 { // No command supplied.
+		printUsage() // Print usage information.
+		return 2     // Exit with code 2 to indicate incorrect usage.
 	}
 
 	switch os.Args[1] {
 	case "check":
-		return runCheck(os.Args[2:])
+		return runCheck(os.Args[2:]) // Run the "check" command with the remaining arguments.
 
 	case "list":
-		return runList()
+		return runList() // Run the "list" command to display available check types.
 
 	case "help", "--help", "-h":
-		printUsage()
+		printUsage() // Print usage information for the "help" command.
 		return 0
 
 	default:
@@ -52,6 +54,7 @@ func runCheck(args []string) int {
 	jsonOutput := flags.Bool("json", false, "output results as JSON")
 	only := flags.String("only", "", "run only selected check types")
 	configPath := flags.String("config", "vitals.yaml", "configuration file")
+	allowExec := flags.Bool("allow-exec", false, "allow command checks to run shell code from the config file (trusted repositories only)")
 
 	if err := flags.Parse(args); err != nil {
 		return 2
@@ -60,7 +63,7 @@ func runCheck(args []string) int {
 	// Load configuration.
 	cfg, err := config.Load(*configPath)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "configuration error: %v\n", err)
+		reportConfigError(*configPath, err)
 		return 2
 	}
 
@@ -82,7 +85,7 @@ func runCheck(args []string) int {
 	}
 
 	// Execute checks.
-	ctx := context.Background()
+	ctx := check.WithExecAllowed(context.Background(), *allowExec)
 
 	results := runner.Run(
 		ctx,
@@ -147,6 +150,22 @@ func runList() int {
 	return 0
 }
 
+// reportConfigError prints a friendly message when the config file is
+// missing, and the raw error for anything else (bad YAML, missing type...).
+func reportConfigError(path string, err error) {
+	if errors.Is(err, fs.ErrNotExist) {
+		if path == "vitals.yaml" {
+			fmt.Fprintln(os.Stderr, "No vitals.yaml found in this directory.")
+			fmt.Fprintln(os.Stderr, "Run `vitals init` to generate one from your project, then `vitals check`.")
+		} else {
+			fmt.Fprintf(os.Stderr, "Config file %s not found.\n", path)
+		}
+		return
+	}
+
+	fmt.Fprintf(os.Stderr, "configuration error: %v\n", err)
+}
+
 func printUsage() {
 	fmt.Println(`Vitals - Project Environment Checker
 
@@ -162,11 +181,13 @@ Check options:
   --json              Output results as JSON
   --only               Run selected check types
   --config             Specify configuration file
+  --allow-exec         Let "command" checks run shell code from the config. Off by default: only use it on repositories you trust.
 
 Examples:
   vitals check
   vitals check --json
   vitals check --only binary,port_free
   vitals check --config ./vitals.yaml
+  vitals check --allow-exec
   vitals list`)
 }
