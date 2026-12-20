@@ -7,11 +7,58 @@ on:
       - "v*"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  release:
+  validate:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Download dependencies
+        run: go mod download
+      - name: Run tests
+        run: go test ./...
+      - name: Run go vet
+        run: go vet ./...
+      - name: Build and validate release archives
+        uses: goreleaser/goreleaser-action@v6
+        with:
+          distribution: goreleaser
+          version: "v2.20.6"
+          args: release --snapshot --clean
+      - name: Validate archive contents and checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s dist/checksums.txt
+          archive_count=0
+          for archive in dist/*.tar.gz dist/*.zip; do
+            [[ -f "$archive" ]] || continue
+            archive_count=$((archive_count + 1))
+            if [[ "$archive" == *.zip ]]; then
+              unzip -Z1 "$archive" | grep -Eq '(^|/)vitals\.exe$'
+            else
+              tar -tzf "$archive" | grep -Eq '(^|/)vitals$'
+            fi
+          done
+          test "$archive_count" -eq 6
+          (cd dist && sha256sum -c checksums.txt)
+
+  release:
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
 
     steps:
       - name: Checkout code
@@ -28,7 +75,32 @@ jobs:
         uses: goreleaser/goreleaser-action@v6
         with:
           distribution: goreleaser
-          version: "~> v2"
+          version: "v2.20.6"
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@v3.9.0
+        with:
+          cosign-release: "v2.6.6"
+      - name: Sign release archives and checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          files=(dist/*.tar.gz dist/*.zip dist/checksums.txt)
+          for file in "${files[@]}"; do
+            [[ -f "$file" ]] || continue
+            cosign sign-blob --yes --bundle "${file}.sigstore.json" "$file"
+          done
+      - name: Attest release provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/checksums.txt
+      - name: Upload signature bundles
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: gh release upload "$RELEASE_TAG" dist/*.sigstore.json --clobber

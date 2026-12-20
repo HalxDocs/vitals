@@ -94,3 +94,8 @@ Format Go changes with `gofmt`. Contributions should include tests for behavior 
 - [Installation](docs/installation.md)
 - [Usage](docs/usage.md)
 - [Configuration reference](docs/configuration.md)
+- [CI and release verification](docs/release-security.md)
+
+## CI and release integrity
+
+Pull requests and pushes to `main` run formatting, tests, vet, race tests, Staticcheck, and govulncheck. Tagged releases are validated by building and checking the contents and checksums of all six configured platform archives before publication. The release workflow then signs archives/checksums with keyless Cosign and records GitHub provenance attestations. See [release verification instructions](docs/release-security.md) for commands and limitations. These workflows are configured to provide those checks; a release is only signed and attested after its tag workflow succeeds.
