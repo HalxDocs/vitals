@@ -22,14 +22,21 @@ import (
 	_ "github.com/Inengs/vitals/internal/check"
 )
 
+const (
+	exitOK      = 0
+	exitFail    = 1
+	exitWarning = 2
+	exitError   = 3
+)
+
 func main() {
 	os.Exit(run())
 }
 
 func run() int {
 	if len(os.Args) < 2 { // No command supplied.
-		printUsage() // Print usage information.
-		return 2     // Exit with code 2 to indicate incorrect usage.
+		printUsage()     // Print usage information.
+		return exitError // Exit with code 2 to indicate incorrect usage.
 	}
 
 	switch os.Args[1] {
@@ -50,7 +57,7 @@ func run() int {
 	default:
 		fmt.Fprintf(os.Stderr, "unknown command: %s\n\n", os.Args[1])
 		printUsage()
-		return 2
+		return exitError
 	}
 }
 
@@ -61,17 +68,17 @@ func runInit(args []string) int {
 	stdout := flags.Bool("stdout", false, "print YAML without writing a file")
 	dir := flags.String("dir", ".", "project directory to scan")
 	if flags.Parse(args) != nil {
-		return 2
+		return exitError
 	}
 	entries, err := initcmd.Detect(os.DirFS(*dir))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "init: %v\n", err)
-		return 1
+		return exitError
 	}
 	data, err := initcmd.Render(entries)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "init: %v\n", err)
-		return 1
+		return exitError
 	}
 	if *stdout {
 		_, _ = os.Stdout.Write(data)
@@ -85,7 +92,7 @@ func runInit(args []string) int {
 		f, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "cannot create %s: %v\n", target, err)
-			return 1
+			return exitError
 		}
 		if _, err = f.Write(data); err == nil {
 			err = f.Close()
@@ -95,13 +102,13 @@ func runInit(args []string) int {
 		}
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "write %s: %v\n", target, err)
-			return 1
+			return exitError
 		}
 	} else {
 		f, err := os.CreateTemp(*dir, ".vitals-*.yaml")
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "create temporary config: %v\n", err)
-			return 1
+			return exitError
 		}
 		tmp := f.Name()
 		defer os.Remove(tmp)
@@ -116,7 +123,7 @@ func runInit(args []string) int {
 		}
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "write %s: %v\n", target, err)
-			return 1
+			return exitError
 		}
 	}
 	if len(entries) == 0 {
@@ -134,52 +141,51 @@ func runFix(args []string) int {
 	only := flags.String("only", "", "run only selected check types")
 	allowExec := flags.Bool("allow-exec", false, "allow command checks to run shell code from the config file (trusted repositories only)")
 	if err := flags.Parse(args); err != nil {
-		return 2
+		return exitError
 	}
 	if os.Getenv("CI") != "" && !*yes {
 		fmt.Fprintln(os.Stderr, "refusing to prompt in CI; pass --yes to apply fixes")
-		return 1
+		return exitError
 	}
 	if !*yes {
 		if info, err := os.Stdin.Stat(); err != nil || info.Mode()&os.ModeCharDevice == 0 {
 			fmt.Fprintln(os.Stderr, "refusing to prompt without interactive stdin; pass --yes to apply fixes")
-			return 1
+			return exitError
 		}
 	}
 	cfg, err := config.Load(*configPath)
 	if err != nil {
 		reportConfigError(*configPath, err)
-		return 2
+		return exitError
 	}
 	configured, err := cfg.BuildChecks()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "check configuration error: %v\n", err)
-		return 2
+		return exitError
 	}
 	if *only != "" {
 		configured = filterChecks(configured, *only)
 		if len(configured) == 0 {
 			fmt.Fprintln(os.Stderr, "no checks matched the supplied filter")
-			return 2
+			return exitError
 		}
 	}
 	ctx := check.WithExecAllowed(context.Background(), *allowExec)
 	run := func() []check.Result { return runner.Run(ctx, configured, 4, 5*time.Second) }
 	results := run()
-	if err := fixpkg.Apply(ctx, configured, results, *yes); err != nil {
-		fmt.Fprintf(os.Stderr, "fix error: %v\n", err)
+	fixErr := fixpkg.Apply(ctx, configured, results, *yes)
+	if fixErr != nil {
+		fmt.Fprintf(os.Stderr, "fix error: %v\n", fixErr)
 	}
 	results = run()
 	if err := report.Text(os.Stdout, results); err != nil {
 		fmt.Fprintf(os.Stderr, "report error: %v\n", err)
-		return 2
+		return exitError
 	}
-	for _, result := range results {
-		if result.Status == check.Fail {
-			return 1
-		}
+	if fixErr != nil {
+		return exitError
 	}
-	return 0
+	return resultExitCode(results)
 }
 
 func runCheck(args []string) int {
@@ -192,21 +198,21 @@ func runCheck(args []string) int {
 	allowExec := flags.Bool("allow-exec", false, "allow command checks to run shell code from the config file (trusted repositories only)")
 
 	if err := flags.Parse(args); err != nil {
-		return 2
+		return exitError
 	}
 
 	// Load configuration.
 	cfg, err := config.Load(*configPath)
 	if err != nil {
 		reportConfigError(*configPath, err)
-		return 2
+		return exitError
 	}
 
 	// Build configured checks.
 	configured, err := cfg.BuildChecks()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "check configuration error: %v\n", err)
-		return 2
+		return exitError
 	}
 
 	// Filter checks if --only was supplied.
@@ -215,7 +221,7 @@ func runCheck(args []string) int {
 
 		if len(configured) == 0 {
 			fmt.Fprintln(os.Stderr, "no checks matched the supplied filter")
-			return 2
+			return exitError
 		}
 	}
 
@@ -240,17 +246,26 @@ func runCheck(args []string) int {
 
 	if reportErr != nil {
 		fmt.Fprintf(os.Stderr, "report error: %v\n", reportErr)
-		return 2
+		return exitError
 	}
 
-	// Determine exit code.
+	return resultExitCode(results)
+}
+
+func resultExitCode(results []check.Result) int {
+	warned := false
 	for _, result := range results {
 		if result.Status == check.Fail {
-			return 1
+			return exitFail
+		}
+		if result.Status == check.Warn {
+			warned = true
 		}
 	}
-
-	return 0
+	if warned {
+		return exitWarning
+	}
+	return exitOK
 }
 
 // filterChecks returns only checks whose type matches the supplied list.
@@ -327,4 +342,9 @@ Examples:
   vitals check --config ./vitals.yaml
   vitals check --allow-exec
   vitals list`)
+	fmt.Println(`Exit codes:
+  0  All checks passed without warnings
+  1  One or more checks failed (takes priority over warnings)
+  2  Checks completed with warnings and no failures
+  3  Usage, configuration, or internal error`)
 }
