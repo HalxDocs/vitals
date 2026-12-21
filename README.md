@@ -19,6 +19,8 @@ go install github.com/Inengs/vitals/cmd/vitals@latest
 
 Prebuilt archives are published on the [GitHub Releases page](https://github.com/Inengs/vitals/releases) when releases are available. No specific published version is assumed here.
 
+Alternatively, download a precompiled binary for macOS, Linux, or Windows. See the [Installation Guide](INSTALLATION.md) for platform-specific instructions.
+
 ## Quick start
 
 From the root of your project:
