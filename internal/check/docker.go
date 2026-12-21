@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os/exec"
-	"strings"
 )
 
 // dockerCheck verifies that Docker is installed and its daemon is running.
@@ -27,8 +26,9 @@ func (d *dockerCheck) Run(ctx context.Context) Result {
 		}
 	}
 
-	// Check whether the Docker daemon is running.
-	cmd := exec.CommandContext(ctx, path, "info")
+	// Check whether the Docker daemon is running. Asking only for the server
+	// version keeps the output short; `docker info` also prints every plugin.
+	cmd := exec.CommandContext(ctx, path, "version", "--format", "{{.Server.Version}}")
 	out, err := cmd.CombinedOutput()
 
 	if err != nil {
@@ -37,7 +37,7 @@ func (d *dockerCheck) Run(ctx context.Context) Result {
 			Status: Fail,
 			Message: fmt.Sprintf(
 				"Docker is installed but the daemon is not accessible: %s",
-				strings.TrimSpace(string(out)),
+				summarize(string(out), 160),
 			),
 		}
 	}
@@ -45,6 +45,6 @@ func (d *dockerCheck) Run(ctx context.Context) Result {
 	return Result{
 		Name:    "docker_running",
 		Status:  Pass,
-		Message: "Docker daemon is running",
+		Message: fmt.Sprintf("Docker daemon is running (server %s)", summarize(string(out), 20)),
 	}
 }
