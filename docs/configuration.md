@@ -124,7 +124,7 @@ Sends a `HEAD` request to the URL (falling back to `GET` when the server answers
 | Field | Required | Details |
 |---|---|---|
 | `url` | yes | `http://` or `https://` URL |
-| `expect_status` | no | Expected status: an exact code (`200`), a range (`"200-299"`), or a class (`"2xx"`). Defaults to any status from 200 to 399 |
+| `expect_status` | no | Expected status: an exact code (`200`), a range (`"200-299"`), or a class (`"2xx"`). Defaults to any status from 200 to 299; set `"200-399"` if a redirect response alone should pass |
 
 ```yaml
 - type: http_reachable

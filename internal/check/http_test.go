@@ -16,6 +16,10 @@ func httpTestServer(t *testing.T) *httptest.Server {
 	mux.HandleFunc("/missing", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 	})
+	mux.HandleFunc("/redirect", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Location", "/ok")
+		w.WriteHeader(http.StatusFound)
+	})
 	mux.HandleFunc("/onlyget", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodHead {
 			w.WriteHeader(http.StatusMethodNotAllowed)
@@ -44,6 +48,14 @@ func TestHTTPReachableDefault(t *testing.T) {
 	}
 	if got := runHTTP(t, map[string]any{"url": srv.URL + "/missing"}); got.Status != Fail {
 		t.Errorf("404 default: got %v (%s), want Fail", got.Status, got.Message)
+	}
+	// A redirect alone does not prove the endpoint is healthy; the default
+	// range is 200-299 since redirects are not followed.
+	if got := runHTTP(t, map[string]any{"url": srv.URL + "/redirect"}); got.Status != Fail {
+		t.Errorf("302 default: got %v (%s), want Fail", got.Status, got.Message)
+	}
+	if got := runHTTP(t, map[string]any{"url": srv.URL + "/redirect", "expect_status": "200-399"}); got.Status != Pass {
+		t.Errorf("302 with expect 200-399: got %v (%s), want Pass", got.Status, got.Message)
 	}
 }
 

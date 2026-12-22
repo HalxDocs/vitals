@@ -33,7 +33,7 @@ func init() {
 			return nil, fmt.Errorf("http_reachable: invalid url %q", rawURL)
 		}
 
-		c := &httpCheck{url: rawURL, expectDesc: "200-399"}
+		c := &httpCheck{url: rawURL, expectDesc: "200-299"}
 		if raw, present := cfg["expect_status"]; present && raw != nil {
 			min, max, err := parseStatusExpectation(raw)
 			if err != nil {
@@ -105,7 +105,7 @@ func describeStatusRange(min, max int) string {
 }
 
 func (h *httpCheck) Run(ctx context.Context) Result {
-	min, max := 200, 399
+	min, max := 200, 299
 	if h.hasExpect {
 		min, max = h.expectMin, h.expectMax
 	}
